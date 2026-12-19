@@ -50,5 +50,12 @@ mkdir -p out/hide_lsp_io/zygisk
 cp module.prop out/hide_lsp_io/
 cp "$SO_PATH" out/hide_lsp_io/zygisk/arm64-v8a.so
 
+if readelf -d "$SO_PATH" 2>/dev/null | grep -q 'libshadowhook.so'; then
+    SHLIB_PATH="$(find build -name 'libshadowhook.so' | head -n 1)"
+    if [ -n "$SHLIB_PATH" ]; then
+        cp "$SHLIB_PATH" out/hide_lsp_io/zygisk/libshadowhook.so
+    fi
+fi
+
 cd out/hide_lsp_io
 zip -r "$ROOT/hide_lsp_io.zip" .
