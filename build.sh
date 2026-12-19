@@ -11,18 +11,19 @@ fi
 
 mkdir -p include
 
-if [ ! -f include/zygisk.hpp ] || ! grep -q "namespace zygisk" include/zygisk.hpp; then
+if [ ! -f include/zygisk.hpp ] || ! grep -q "namespace zygisk" include/zygisk.hpp || grep -q '#include <core.hpp>' include/zygisk.hpp; then
     rm -f include/zygisk.hpp
-    if [ ! -d third_party/Magisk ]; then
-        git clone --depth=1 https://github.com/topjohnwu/Magisk.git third_party/Magisk
+    if [ ! -d third_party/zygisk-sample ]; then
+        git clone --depth=1 https://github.com/topjohnwu/zygisk-module-sample.git third_party/zygisk-sample
     fi
-    ZYGISK_HPP="$(find third_party/Magisk -name zygisk.hpp | head -n 1)"
+    ZYGISK_HPP="$(find third_party/zygisk-sample -name zygisk.hpp | head -n 1)"
     if [ -z "$ZYGISK_HPP" ]; then
-        echo "zygisk.hpp not found"
+        echo "zygisk.hpp from sample not found"
         exit 1
     fi
     cp "$ZYGISK_HPP" include/zygisk.hpp
 fi
+
 if [ ! -d third_party/shadowhook ]; then
     mkdir -p third_party
     git clone --depth=1 https://github.com/bytedance/android-inline-hook.git third_party/shadowhook
