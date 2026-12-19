@@ -27,7 +27,7 @@ if(SHADOWHOOK_LIB_CMAKE STREQUAL "")
 endif()
 
 get_filename_component(SHADOWHOOK_CMAKE_DIR "${SHADOWHOOK_LIB_CMAKE}" DIRECTORY)
-add_subdirectory("${SHADOWHOOK_CMAKE_DIR}" "${CMAKE_BINARY_DIR}/shadowhook_build")
+add_subdirectory("${SHADOWHOOK_CMAKE_DIR}" "${CMAKE_BINARY_DIR}/shadowhook_build" EXCLUDE_FROM_ALL)
 
 if(NOT TARGET shadowhook)
     message(FATAL_ERROR "ShadowHook target not found")
