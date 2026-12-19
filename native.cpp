@@ -3,69 +3,62 @@
 #include <zygisk.hpp>
 #include <fcntl.h>
 #include <unistd.h>
-#include <string.h>
 #include <stdio.h>
+#include <string.h>
 #include <android/log.h>
 
 using namespace zygisk;
 
-static JavaVM* g_vm = nullptr;
-
-static bool read_cmdline_contains(const char* needle) {
+static bool read_cmdline(char* out, size_t size) {
     int fd = open("/proc/self/cmdline", O_RDONLY);
     if (fd < 0) return false;
-    char buf[512];
-    ssize_t n = read(fd, buf, sizeof(buf) - 1);
+    ssize_t n = read(fd, out, size - 1);
     close(fd);
     if (n <= 0) return false;
-    buf[n] = 0;
-    return strstr(buf, needle) != nullptr;
-}
-
-static bool is_target_package(JNIEnv* env, const AppSpecializeArgs* args) {
-    const char* pkg = "com.chunqiunativecheck";
-
-    if (env && args && args->nice_name) {
-        const char* name = env->GetStringUTFChars(args->nice_name, nullptr);
-        if (name) {
-            bool match = strstr(name, pkg) != nullptr;
-            env->ReleaseStringUTFChars(args->nice_name, name);
-            if (match) return true;
-        }
+    out[n] = 0;
+    for (ssize_t i = 0; i < n; i++) {
+        if (out[i] == 0) { out[i] = ' '; break; }
     }
-    return read_cmdline_contains(pkg);
+    return true;
 }
 
-static void pad_syscalls(int n) {
-    int fd = open("/dev/null", O_RDWR);
-    if (fd < 0) return;
-    char c;
-    for (int i = 0; i < n; i++) read(fd, &c, 1);
-    for (int i = 0; i < n; i++) write(fd, "x", 1);
-    close(fd);
+static void log_io(const AppSpecializeArgs* args) {
+    char name[256] = {0};
+    if (!read_cmdline(name, sizeof(name))) return;
+    if (!strstr(name, "chunqiunativecheck")) return;
+
+    long syscr = -1;
+    long syscw = -1;
+
+    FILE* f = fopen("/proc/self/io", "r");
+    if (f) {
+        char buf[4096];
+        size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+        fclose(f);
+        buf[n] = 0;
+
+        char* p = strstr(buf, "syscr:");
+        if (p) sscanf(p, "syscr: %ld", &syscr);
+
+        p = strstr(buf, "syscw:");
+        if (p) sscanf(p, "syscw: %ld", &syscw);
+    }
+
+    __android_log_print(
+        ANDROID_LOG_INFO,
+        "IOHelper",
+        "pid=%d uid=%d name=%s syscr=%ld syscw=%ld",
+        getpid(), args->uid, name, syscr, syscw
+    );
 }
 
 class IoHelperModule : public ModuleBase {
 public:
-    void onLoad(Api* api, JNIEnv* env) override {
-        if (env) env->GetJavaVM(&g_vm);
-    }
+    void onLoad(Api* api, JNIEnv* env) override {}
 
     void postAppSpecialize(const AppSpecializeArgs* args) override {
         if (!args) return;
-
-        int uid = args->uid;
-        int appid = uid % 100000;
-
-        if (appid < 90000 || appid > 99999) return;
-
-        JNIEnv* env = nullptr;
-        if (g_vm) g_vm->GetEnv((void**)&env, JNI_VERSION_1_6);
-
-        if (!is_target_package(env, args)) return;
-
-        pad_syscalls(128);
-        __android_log_print(ANDROID_LOG_INFO, "IOHelper", "isolated padded uid=%d", uid);
+        log_io(args);
     }
 };
 
