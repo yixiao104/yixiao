@@ -261,14 +261,7 @@ public:
     }
 
     void postAppSpecialize(const AppSpecializeArgs* args) override {
-        if (!args || !args->nice_name) return;
-
-        if (!g_vm) {
-            JavaVM* vms[1];
-            jsize n = 0;
-            if (JNI_GetCreatedJavaVMs(vms, 1, &n) != JNI_OK || n < 1) return;
-            g_vm = vms[0];
-        }
+        if (!g_vm || !args || !args->nice_name) return;
 
         JNIEnv* env = nullptr;
         if (g_vm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK || !env) return;
