@@ -23,7 +23,6 @@ if [ ! -f include/zygisk.hpp ] || ! grep -q "namespace zygisk" include/zygisk.hp
     fi
     cp "$ZYGISK_HPP" include/zygisk.hpp
 fi
-
 if [ ! -d third_party/shadowhook ]; then
     mkdir -p third_party
     git clone --depth=1 https://github.com/bytedance/android-inline-hook.git third_party/shadowhook
