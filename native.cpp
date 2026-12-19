@@ -7,6 +7,7 @@
 #include <stdarg.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <dlfcn.h>
 #include <mutex>
 #include <vector>
@@ -14,7 +15,7 @@
 
 using namespace zygisk;
 
-static JNIEnv* g_env = nullptr;
+static JavaVM* g_vm = nullptr;
 
 static int (*orig_openat)(int, const char*, int, ...) = nullptr;
 static int (*orig_open)(const char*, int, ...) = nullptr;
@@ -73,7 +74,7 @@ static char* find_bytes(char* buf, size_t len, const char* needle) {
     return nullptr;
 }
 
-static void replace_field_len(char* buf, size_t len, const char* field, const char* value) {
+static void adjust_field(char* buf, size_t len, const char* field, long delta) {
     char* p = find_bytes(buf, len, field);
     if (!p) return;
     size_t remaining = len - (size_t)(p - buf);
@@ -82,18 +83,26 @@ static void replace_field_len(char* buf, size_t len, const char* field, const ch
         if (p[i] == '\n') { line_end = p + i; break; }
     }
     if (!line_end) return;
-    size_t old_len = (size_t)(line_end - p);
+
+    char* num = p + strlen(field);
+    while (num < line_end && (*num == ' ' || *num == '\t')) num++;
+    long val = strtol(num, nullptr, 10);
+    long newval = val - delta;
+    if (newval < 0) newval = 0;
+
     char new_line[64];
-    int n = snprintf(new_line, sizeof(new_line), "%s %s", field, value);
+    int n = snprintf(new_line, sizeof(new_line), "%s %ld", field, newval);
     if (n <= 0) return;
+
+    size_t old_len = (size_t)(line_end - p);
     if ((size_t)n > old_len) n = (int)old_len;
     memcpy(p, new_line, (size_t)n);
     if ((size_t)n < old_len) memset(p + n, ' ', old_len - (size_t)n);
 }
 
 static void fake_io(char* buf, size_t len) {
-    replace_field_len(buf, len, "syscr:", "1");
-    replace_field_len(buf, len, "syscw:", "1");
+    adjust_field(buf, len, "syscr:", 64);
+    adjust_field(buf, len, "syscw:", 64);
 }
 
 int hook_openat(int dirfd, const char* pathname, int flags, ...) {
@@ -248,19 +257,30 @@ static void install_hooks() {
 class HideIoModule : public ModuleBase {
 public:
     void onLoad(Api* api, JNIEnv* env) override {
-        g_env = env;
+        if (env) env->GetJavaVM(&g_vm);
     }
 
     void postAppSpecialize(const AppSpecializeArgs* args) override {
-        if (!g_env || !args || !args->nice_name) return;
-        const char* name = g_env->GetStringUTFChars(args->nice_name, nullptr);
+        if (!args || !args->nice_name) return;
+
+        if (!g_vm) {
+            JavaVM* vms[1];
+            jsize n = 0;
+            if (JNI_GetCreatedJavaVMs(vms, 1, &n) != JNI_OK || n < 1) return;
+            g_vm = vms[0];
+        }
+
+        JNIEnv* env = nullptr;
+        if (g_vm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK || !env) return;
+
+        const char* name = env->GetStringUTFChars(args->nice_name, nullptr);
         if (!name) return;
 
         const char* pkg = "com.chunqiunativecheck";
         size_t len = strlen(pkg);
         bool match = strncmp(name, pkg, len) == 0 && (name[len] == '\0' || name[len] == ':');
 
-        g_env->ReleaseStringUTFChars(args->nice_name, name);
+        env->ReleaseStringUTFChars(args->nice_name, name);
 
         if (!match) return;
         install_hooks();
