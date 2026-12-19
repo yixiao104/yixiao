@@ -1,0 +1,6 @@
+id=hide_lsp_io
+name=Hide LSPosed IO
+version=1.0
+versionCode=1
+author=you
+description=Hook /proc/self/io hide LSPosed syscall trace
