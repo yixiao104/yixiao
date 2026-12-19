@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <sys/types.h>
+#include <sys/syscall.h>
 #include <zygisk.hpp>
 #include <shadowhook.h>
 #include <fcntl.h>
@@ -19,6 +20,7 @@ static int (*orig_open)(const char*, int, ...) = nullptr;
 static int (*orig_open_2)(const char*, int) = nullptr;
 static int (*orig_openat_2)(int, const char*, int) = nullptr;
 static ssize_t (*orig_read)(int, void*, size_t) = nullptr;
+static ssize_t (*orig_pread)(int, void*, size_t, off_t) = nullptr;
 static ssize_t (*orig_pread64)(int, void*, size_t, off_t) = nullptr;
 static ssize_t (*orig_read_chk)(int, void*, size_t, size_t) = nullptr;
 static ssize_t (*orig_pread64_chk)(int, void*, size_t, off_t, size_t) = nullptr;
@@ -26,6 +28,7 @@ static FILE* (*orig_fopen)(const char*, const char*) = nullptr;
 static FILE* (*orig_fopen64)(const char*, const char*) = nullptr;
 static size_t (*orig_fread)(void*, size_t, size_t, FILE*) = nullptr;
 static char* (*orig_fgets)(char*, int, FILE*) = nullptr;
+static long (*orig_syscall)(long, ...) = nullptr;
 
 static std::mutex g_mutex;
 static std::vector<int> g_io_fds;
@@ -131,6 +134,12 @@ ssize_t hook_read(int fd, void* buf, size_t count) {
     return ret;
 }
 
+ssize_t hook_pread(int fd, void* buf, size_t count, off_t offset) {
+    ssize_t ret = orig_pread(fd, buf, count, offset);
+    if (ret > 0 && is_io_fd(fd)) fake_io((char*)buf, (size_t)ret);
+    return ret;
+}
+
 ssize_t hook_pread64(int fd, void* buf, size_t count, off_t offset) {
     ssize_t ret = orig_pread64(fd, buf, count, offset);
     if (ret > 0 && is_io_fd(fd)) fake_io((char*)buf, (size_t)ret);
@@ -177,6 +186,35 @@ char* hook_fgets(char* s, int size, FILE* stream) {
     return ret;
 }
 
+long hook_syscall(long number, ...) {
+    va_list ap;
+    va_start(ap, number);
+    long a1 = va_arg(ap, long);
+    long a2 = va_arg(ap, long);
+    long a3 = va_arg(ap, long);
+    long a4 = va_arg(ap, long);
+    long a5 = va_arg(ap, long);
+    long a6 = va_arg(ap, long);
+    va_end(ap);
+
+    if (number == __NR_read) {
+        long ret = orig_syscall(number, a1, a2, a3);
+        if (ret > 0 && is_io_fd((int)a1)) fake_io((char*)a2, (size_t)ret);
+        return ret;
+    }
+    if (number == __NR_pread64) {
+        long ret = orig_syscall(number, a1, a2, a3, a4);
+        if (ret > 0 && is_io_fd((int)a1)) fake_io((char*)a2, (size_t)ret);
+        return ret;
+    }
+    if (number == __NR_openat) {
+        long ret = orig_syscall(number, a1, a2, a3, a4);
+        if (ret >= 0 && is_io_path((const char*)a2)) add_io_fd((int)ret);
+        return ret;
+    }
+    return orig_syscall(number, a1, a2, a3, a4, a5, a6);
+}
+
 template <typename T>
 static void hook_func(const char* name, T& orig, void* replacement) {
     if (!orig) return;
@@ -198,18 +236,20 @@ static void install_hooks() {
     void* libc = dlopen("libc.so", RTLD_NOW);
     if (!libc) return;
 
-    orig_openat  = (int(*)(int,const char*,int,...))dlsym(libc, "openat");
-    orig_open    = (int(*)(const char*,int,...))dlsym(libc, "open");
-    orig_open_2  = (int(*)(const char*,int))dlsym(libc, "__open_2");
-    orig_openat_2 = (int(*)(int,const char*,int))dlsym(libc, "__openat_2");
-    orig_read    = (ssize_t(*)(int,void*,size_t))dlsym(libc, "read");
-    orig_pread64 = (ssize_t(*)(int,void*,size_t,off_t))dlsym(libc, "pread64");
-    orig_read_chk = (ssize_t(*)(int,void*,size_t,size_t))dlsym(libc, "__read_chk");
+    orig_openat      = (int(*)(int,const char*,int,...))dlsym(libc, "openat");
+    orig_open        = (int(*)(const char*,int,...))dlsym(libc, "open");
+    orig_open_2      = (int(*)(const char*,int))dlsym(libc, "__open_2");
+    orig_openat_2    = (int(*)(int,const char*,int))dlsym(libc, "__openat_2");
+    orig_read        = (ssize_t(*)(int,void*,size_t))dlsym(libc, "read");
+    orig_pread       = (ssize_t(*)(int,void*,size_t,off_t))dlsym(libc, "pread");
+    orig_pread64     = (ssize_t(*)(int,void*,size_t,off_t))dlsym(libc, "pread64");
+    orig_read_chk    = (ssize_t(*)(int,void*,size_t,size_t))dlsym(libc, "__read_chk");
     orig_pread64_chk = (ssize_t(*)(int,void*,size_t,off_t,size_t))dlsym(libc, "__pread64_chk");
-    orig_fopen   = (FILE*(*)(const char*,const char*))dlsym(libc, "fopen");
-    orig_fopen64 = (FILE*(*)(const char*,const char*))dlsym(libc, "fopen64");
-    orig_fread   = (size_t(*)(void*,size_t,size_t,FILE*))dlsym(libc, "fread");
-    orig_fgets   = (char*(*)(char*,int,FILE*))dlsym(libc, "fgets");
+    orig_fopen       = (FILE*(*)(const char*,const char*))dlsym(libc, "fopen");
+    orig_fopen64     = (FILE*(*)(const char*,const char*))dlsym(libc, "fopen64");
+    orig_fread       = (size_t(*)(void*,size_t,size_t,FILE*))dlsym(libc, "fread");
+    orig_fgets       = (char*(*)(char*,int,FILE*))dlsym(libc, "fgets");
+    orig_syscall     = (long(*)(long,...))dlsym(libc, "syscall");
 
     void* a_open = (void*)orig_open;
     void* a_open_2 = (void*)orig_open_2;
@@ -217,19 +257,23 @@ static void install_hooks() {
     void* a_openat_2 = (void*)orig_openat_2;
     void* a_fopen = (void*)orig_fopen;
     void* a_fopen64 = (void*)orig_fopen64;
+    void* a_pread = (void*)orig_pread;
+    void* a_pread64 = (void*)orig_pread64;
 
     hook_func("open", orig_open, (void*)hook_open);
     if (a_open_2 && a_open_2 != a_open) hook_func("__open_2", orig_open_2, (void*)hook_open_2);
     hook_func("openat", orig_openat, (void*)hook_openat);
     if (a_openat_2 && a_openat_2 != a_openat) hook_func("__openat_2", orig_openat_2, (void*)hook_openat_2);
     hook_func("read", orig_read, (void*)hook_read);
-    hook_func("pread64", orig_pread64, (void*)hook_pread64);
+    hook_func("pread", orig_pread, (void*)hook_pread);
+    if (a_pread64 && a_pread64 != a_pread) hook_func("pread64", orig_pread64, (void*)hook_pread64);
     hook_func("__read_chk", orig_read_chk, (void*)hook_read_chk);
     hook_func("__pread64_chk", orig_pread64_chk, (void*)hook_pread64_chk);
     hook_func("fopen", orig_fopen, (void*)hook_fopen);
     if (a_fopen64 && a_fopen64 != a_fopen) hook_func("fopen64", orig_fopen64, (void*)hook_fopen64);
     hook_func("fread", orig_fread, (void*)hook_fread);
     hook_func("fgets", orig_fgets, (void*)hook_fgets);
+    hook_func("syscall", orig_syscall, (void*)hook_syscall);
 }
 
 class HideIoModule : public ModuleBase {
