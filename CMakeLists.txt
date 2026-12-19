@@ -1,11 +1,15 @@
 cmake_minimum_required(VERSION 3.18)
 project(hide_lsp_io C CXX)
+
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS ON)
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wno-error=declaration-after-statement")
-
 set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+set(SHADOWHOOK_BUILD_STATIC ON CACHE BOOL "" FORCE)
+set(SHADOWHOOK_BUILD_SHARED ON CACHE BOOL "" FORCE)
 
 file(GLOB_RECURSE SHADOWHOOK_CMAKE "third_party/shadowhook/CMakeLists.txt")
 
@@ -19,25 +23,25 @@ foreach(p ${SHADOWHOOK_CMAKE})
 endforeach()
 
 if(SHADOWHOOK_LIB_CMAKE STREQUAL "")
-    message(STATUS "Found CMakeLists:")
-    foreach(p ${SHADOWHOOK_CMAKE})
-        message(STATUS "  ${p}")
-    endforeach()
     message(FATAL_ERROR "ShadowHook library CMakeLists not found")
 endif()
 
 get_filename_component(SHADOWHOOK_CMAKE_DIR "${SHADOWHOOK_LIB_CMAKE}" DIRECTORY)
-message(STATUS "Using ShadowHook library CMake: ${SHADOWHOOK_LIB_CMAKE}")
 add_subdirectory("${SHADOWHOOK_CMAKE_DIR}" "${CMAKE_BINARY_DIR}/shadowhook_build")
-if(TARGET shadowhook)
-    target_link_options(shadowhook PRIVATE -Wl,--undefined-version)
-elseif(TARGET shadowhook_static)
-    target_link_options(shadowhook_static PRIVATE -Wl,--undefined-version)
+
+set(SHADOWHOOK_STATIC FALSE)
+if(TARGET shadowhook_static)
+    set(SHADOWHOOK_TARGET shadowhook_static)
+    set(SHADOWHOOK_STATIC TRUE)
+elseif(TARGET shadowhook)
+    set(SHADOWHOOK_TARGET shadowhook)
+else()
+    message(FATAL_ERROR "ShadowHook library target not found")
 endif()
-if(TARGET shadowhook)
-    target_link_libraries(shadowhook log dl)
-elseif(TARGET shadowhook_static)
-    target_link_libraries(shadowhook_static log dl)
+
+if(NOT SHADOWHOOK_STATIC)
+    target_link_libraries(${SHADOWHOOK_TARGET} log dl)
+    target_link_options(${SHADOWHOOK_TARGET} PRIVATE -Wl,--undefined-version)
 endif()
 
 file(GLOB_RECURSE SHADOWHOOK_HEADER "third_party/shadowhook/shadowhook.h")
@@ -54,16 +58,8 @@ target_include_directories(hide_lsp_io PRIVATE
     ${SHADOWHOOK_INCLUDE_DIR}
 )
 
-if(TARGET shadowhook)
-    set(SHADOWHOOK_TARGET shadowhook)
-elseif(TARGET shadowhook_static)
-    set(SHADOWHOOK_TARGET shadowhook_static)
-else()
-    message(FATAL_ERROR "ShadowHook library target not found")
-endif()
+target_link_libraries(hide_lsp_io ${SHADOWHOOK_TARGET} log dl)
 
-target_link_libraries(hide_lsp_io
-    ${SHADOWHOOK_TARGET}
-    log
-    dl
-)
+if(NOT SHADOWHOOK_STATIC)
+    target_link_options(hide_lsp_io PRIVATE "-Wl,-rpath,$ORIGIN")
+endif()
