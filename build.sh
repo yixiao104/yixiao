@@ -10,14 +10,25 @@ if [ ! -d "$NDK" ]; then
 fi
 
 mkdir -p include
-if [ ! -f include/zygisk.hpp ]; then
-    curl -L "https://raw.githubusercontent.com/topjohnwu/Magisk/master/native/src/include/zygisk.hpp" -o include/zygisk.hpp
+
+if [ ! -f include/zygisk.hpp ] || ! grep -q "namespace zygisk" include/zygisk.hpp; then
+    rm -f include/zygisk.hpp
+    if [ ! -d third_party/Magisk ]; then
+        git clone --depth=1 https://github.com/topjohnwu/Magisk.git third_party/Magisk
+    fi
+    ZYGISK_HPP="$(find third_party/Magisk -name zygisk.hpp | head -n 1)"
+    if [ -z "$ZYGISK_HPP" ]; then
+        echo "zygisk.hpp not found"
+        exit 1
+    fi
+    cp "$ZYGISK_HPP" include/zygisk.hpp
 fi
 
 if [ ! -d third_party/shadowhook ]; then
     mkdir -p third_party
     git clone --depth=1 https://github.com/bytedance/android-inline-hook.git third_party/shadowhook
 fi
+
 grep -rl -- '-Werror' third_party/shadowhook | xargs -r sed -i 's/-Werror//g'
 
 cmake -S . -B build \
