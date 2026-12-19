@@ -1,6 +1,6 @@
 #include <jni.h>
 #include <zygisk.hpp>
-#include <dobby.h>
+#include <shadowhook.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <stdarg.h>
@@ -90,8 +90,18 @@ ssize_t hook_pread64(int fd, void* buf, size_t count, off_t offset) {
     return ret;
 }
 
+template <typename T>
+static void hook_func(T& orig, void* replacement) {
+    void* trampoline = nullptr;
+    if (shadowhook_hook_func_addr((void*)orig, replacement, &trampoline) == nullptr) return;
+    orig = (T)trampoline;
+}
+
 static void install_hooks() {
     if (orig_read) return;
+
+    shadowhook_init(SHADOWHOOK_MODE_ALL, false);
+
     void* libc = dlopen("libc.so", RTLD_NOW);
     if (!libc) return;
 
@@ -100,10 +110,10 @@ static void install_hooks() {
     orig_read    = (ssize_t(*)(int,void*,size_t))dlsym(libc, "read");
     orig_pread64 = (ssize_t(*)(int,void*,size_t,off_t))dlsym(libc, "pread64");
 
-    if (orig_openat)  DobbyHook((void*)orig_openat,  (void*)hook_openat,  (void**)&orig_openat);
-    if (orig_open)    DobbyHook((void*)orig_open,    (void*)hook_open,    (void**)&orig_open);
-    if (orig_read)    DobbyHook((void*)orig_read,    (void*)hook_read,    (void**)&orig_read);
-    if (orig_pread64) DobbyHook((void*)orig_pread64, (void*)hook_pread64, (void**)&orig_pread64);
+    if (orig_openat)  hook_func(orig_openat,  (void*)hook_openat);
+    if (orig_open)    hook_func(orig_open,    (void*)hook_open);
+    if (orig_read)    hook_func(orig_read,    (void*)hook_read);
+    if (orig_pread64) hook_func(orig_pread64, (void*)hook_pread64);
 }
 
 class HideIoModule : public ModuleBase {
