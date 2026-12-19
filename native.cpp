@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <sys/types.h>
 #include <zygisk.hpp>
 #include <shadowhook.h>
 #include <fcntl.h>
@@ -100,7 +101,7 @@ static void hook_func(T& orig, void* replacement) {
 static void install_hooks() {
     if (orig_read) return;
 
-    shadowhook_init(SHADOWHOOK_MODE_ALL, false);
+    shadowhook_init(SHADOWHOOK_MODE_MULTI, false);
 
     void* libc = dlopen("libc.so", RTLD_NOW);
     if (!libc) return;
