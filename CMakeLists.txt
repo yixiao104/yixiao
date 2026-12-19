@@ -29,20 +29,23 @@ endif()
 get_filename_component(SHADOWHOOK_CMAKE_DIR "${SHADOWHOOK_LIB_CMAKE}" DIRECTORY)
 add_subdirectory("${SHADOWHOOK_CMAKE_DIR}" "${CMAKE_BINARY_DIR}/shadowhook_build")
 
-set(SHADOWHOOK_STATIC FALSE)
-if(TARGET shadowhook_static)
-    set(SHADOWHOOK_TARGET shadowhook_static)
-    set(SHADOWHOOK_STATIC TRUE)
-elseif(TARGET shadowhook)
-    set(SHADOWHOOK_TARGET shadowhook)
-else()
-    message(FATAL_ERROR "ShadowHook library target not found")
+if(NOT TARGET shadowhook)
+    message(FATAL_ERROR "ShadowHook target not found")
 endif()
 
-if(NOT SHADOWHOOK_STATIC)
-    target_link_libraries(${SHADOWHOOK_TARGET} log dl)
-    target_link_options(${SHADOWHOOK_TARGET} PRIVATE -Wl,--undefined-version)
-endif()
+get_target_property(SHADOWHOOK_SOURCES shadowhook SOURCES)
+get_target_property(SHADOWHOOK_INC shadowhook INCLUDE_DIRECTORIES)
+get_target_property(SHADOWHOOK_DEF shadowhook COMPILE_DEFINITIONS)
+get_target_property(SHADOWHOOK_OPT shadowhook COMPILE_OPTIONS)
+
+set(SHADOWHOOK_ABS_SOURCES "")
+foreach(src ${SHADOWHOOK_SOURCES})
+    if(IS_ABSOLUTE "${src}")
+        list(APPEND SHADOWHOOK_ABS_SOURCES "${src}")
+    else()
+        list(APPEND SHADOWHOOK_ABS_SOURCES "${SHADOWHOOK_CMAKE_DIR}/${src}")
+    endif()
+endforeach()
 
 file(GLOB_RECURSE SHADOWHOOK_HEADER "third_party/shadowhook/shadowhook.h")
 if(NOT SHADOWHOOK_HEADER)
@@ -50,6 +53,26 @@ if(NOT SHADOWHOOK_HEADER)
 endif()
 list(GET SHADOWHOOK_HEADER 0 SHADOWHOOK_HEADER_FILE)
 get_filename_component(SHADOWHOOK_INCLUDE_DIR "${SHADOWHOOK_HEADER_FILE}" DIRECTORY)
+get_filename_component(SHADOWHOOK_INCLUDE_PARENT "${SHADOWHOOK_INCLUDE_DIR}" DIRECTORY)
+
+add_library(shadowhook_static_local STATIC ${SHADOWHOOK_ABS_SOURCES})
+
+target_include_directories(shadowhook_static_local PRIVATE
+    ${SHADOWHOOK_INCLUDE_DIR}
+    ${SHADOWHOOK_INCLUDE_PARENT}
+)
+
+if(SHADOWHOOK_INC AND NOT "${SHADOWHOOK_INC}" MATCHES "NOTFOUND")
+    target_include_directories(shadowhook_static_local PRIVATE ${SHADOWHOOK_INC})
+endif()
+if(SHADOWHOOK_DEF AND NOT "${SHADOWHOOK_DEF}" MATCHES "NOTFOUND")
+    target_compile_definitions(shadowhook_static_local PRIVATE ${SHADOWHOOK_DEF})
+endif()
+if(SHADOWHOOK_OPT AND NOT "${SHADOWHOOK_OPT}" MATCHES "NOTFOUND")
+    target_compile_options(shadowhook_static_local PRIVATE ${SHADOWHOOK_OPT})
+endif()
+
+set_target_properties(shadowhook_static_local PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 add_library(hide_lsp_io SHARED native.cpp)
 
@@ -58,8 +81,8 @@ target_include_directories(hide_lsp_io PRIVATE
     ${SHADOWHOOK_INCLUDE_DIR}
 )
 
-target_link_libraries(hide_lsp_io ${SHADOWHOOK_TARGET} log dl)
-
-if(NOT SHADOWHOOK_STATIC)
-    target_link_options(hide_lsp_io PRIVATE "-Wl,-rpath,$ORIGIN")
-endif()
+target_link_libraries(hide_lsp_io
+    shadowhook_static_local
+    log
+    dl
+)
