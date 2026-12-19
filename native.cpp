@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <sys/types.h>
 #include <zygisk.hpp>
 #include <stdio.h>
 #include <string.h>
