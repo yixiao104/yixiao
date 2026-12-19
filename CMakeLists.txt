@@ -3,7 +3,7 @@ project(hide_lsp_io CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 
-add_subdirectory(third_party/shadowhook/shadowhook)
+add_subdirectory(third_party/shadowhook)
 
 add_library(hide_lsp_io SHARED native.cpp)
 
