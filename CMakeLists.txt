@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.18)
-project(hide_lsp_io C CXX)
+project(hide_lsp_io C CXX ASM)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
