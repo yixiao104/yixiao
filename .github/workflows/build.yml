@@ -10,21 +10,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - uses: android-actions/setup-android@v3
-
-      - name: Install NDK
-        run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "ndk;26.1.10909125"
-          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/26.1.10909125" >> $GITHUB_ENV
-
       - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build zip
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build zip unzip curl
+
+      - name: Download NDK
+        run: |
+          curl -L -o /tmp/ndk.zip https://dl.google.com/android/repository/android-ndk-r26b-linux.zip
+          unzip -q /tmp/ndk.zip -d $HOME
+          echo "ANDROID_NDK_HOME=$HOME/android-ndk-r26b" >> $GITHUB_ENV
 
       - name: Build
         run: |
