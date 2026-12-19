@@ -18,6 +18,7 @@ if [ ! -d third_party/shadowhook ]; then
     mkdir -p third_party
     git clone --depth=1 https://github.com/bytedance/android-inline-hook.git third_party/shadowhook
 fi
+grep -rl -- '-Werror' third_party/shadowhook | xargs -r sed -i 's/-Werror//g'
 
 cmake -S . -B build \
     -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
