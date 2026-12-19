@@ -14,9 +14,9 @@ if [ ! -f include/zygisk.hpp ]; then
     curl -L "https://raw.githubusercontent.com/topjohnwu/Magisk/master/native/src/include/zygisk.hpp" -o include/zygisk.hpp
 fi
 
-if [ ! -d third_party/Dobby ]; then
+if [ ! -d third_party/shadowhook ]; then
     mkdir -p third_party
-    git clone --depth=1 https://github.com/jmpews/Dobby.git third_party/Dobby
+    git clone --depth=1 https://github.com/bytedance/android-inline-hook.git third_party/shadowhook
 fi
 
 cmake -S . -B build \
