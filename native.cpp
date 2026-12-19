@@ -1,6 +1,5 @@
 #include <jni.h>
 #include <sys/types.h>
-#include <sys/syscall.h>
 #include <zygisk.hpp>
 #include <shadowhook.h>
 #include <fcntl.h>
@@ -15,6 +14,8 @@
 
 using namespace zygisk;
 
+static JNIEnv* g_env = nullptr;
+
 static int (*orig_openat)(int, const char*, int, ...) = nullptr;
 static int (*orig_open)(const char*, int, ...) = nullptr;
 static int (*orig_open_2)(const char*, int) = nullptr;
@@ -28,7 +29,6 @@ static FILE* (*orig_fopen)(const char*, const char*) = nullptr;
 static FILE* (*orig_fopen64)(const char*, const char*) = nullptr;
 static size_t (*orig_fread)(void*, size_t, size_t, FILE*) = nullptr;
 static char* (*orig_fgets)(char*, int, FILE*) = nullptr;
-static long (*orig_syscall)(long, ...) = nullptr;
 
 static std::mutex g_mutex;
 static std::vector<int> g_io_fds;
@@ -186,35 +186,6 @@ char* hook_fgets(char* s, int size, FILE* stream) {
     return ret;
 }
 
-long hook_syscall(long number, ...) {
-    va_list ap;
-    va_start(ap, number);
-    long a1 = va_arg(ap, long);
-    long a2 = va_arg(ap, long);
-    long a3 = va_arg(ap, long);
-    long a4 = va_arg(ap, long);
-    long a5 = va_arg(ap, long);
-    long a6 = va_arg(ap, long);
-    va_end(ap);
-
-    if (number == __NR_read) {
-        long ret = orig_syscall(number, a1, a2, a3);
-        if (ret > 0 && is_io_fd((int)a1)) fake_io((char*)a2, (size_t)ret);
-        return ret;
-    }
-    if (number == __NR_pread64) {
-        long ret = orig_syscall(number, a1, a2, a3, a4);
-        if (ret > 0 && is_io_fd((int)a1)) fake_io((char*)a2, (size_t)ret);
-        return ret;
-    }
-    if (number == __NR_openat) {
-        long ret = orig_syscall(number, a1, a2, a3, a4);
-        if (ret >= 0 && is_io_path((const char*)a2)) add_io_fd((int)ret);
-        return ret;
-    }
-    return orig_syscall(number, a1, a2, a3, a4, a5, a6);
-}
-
 template <typename T>
 static void hook_func(const char* name, T& orig, void* replacement) {
     if (!orig) return;
@@ -249,7 +220,6 @@ static void install_hooks() {
     orig_fopen64     = (FILE*(*)(const char*,const char*))dlsym(libc, "fopen64");
     orig_fread       = (size_t(*)(void*,size_t,size_t,FILE*))dlsym(libc, "fread");
     orig_fgets       = (char*(*)(char*,int,FILE*))dlsym(libc, "fgets");
-    orig_syscall     = (long(*)(long,...))dlsym(libc, "syscall");
 
     void* a_open = (void*)orig_open;
     void* a_open_2 = (void*)orig_open_2;
@@ -273,13 +243,26 @@ static void install_hooks() {
     if (a_fopen64 && a_fopen64 != a_fopen) hook_func("fopen64", orig_fopen64, (void*)hook_fopen64);
     hook_func("fread", orig_fread, (void*)hook_fread);
     hook_func("fgets", orig_fgets, (void*)hook_fgets);
-    hook_func("syscall", orig_syscall, (void*)hook_syscall);
 }
 
 class HideIoModule : public ModuleBase {
 public:
-    void onLoad(Api* api, JNIEnv* env) override {}
+    void onLoad(Api* api, JNIEnv* env) override {
+        g_env = env;
+    }
+
     void postAppSpecialize(const AppSpecializeArgs* args) override {
+        if (!g_env || !args || !args->nice_name) return;
+        const char* name = g_env->GetStringUTFChars(args->nice_name, nullptr);
+        if (!name) return;
+
+        const char* pkg = "com.chunqiunativecheck";
+        size_t len = strlen(pkg);
+        bool match = strncmp(name, pkg, len) == 0 && (name[len] == '\0' || name[len] == ':');
+
+        g_env->ReleaseStringUTFChars(args->nice_name, name);
+
+        if (!match) return;
         install_hooks();
     }
 };
